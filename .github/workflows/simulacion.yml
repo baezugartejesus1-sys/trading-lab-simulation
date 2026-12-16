@@ -1,0 +1,52 @@
+name: Simulación periódica
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: simulacion
+  cancel-in-progress: false
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recuperar estado cifrado
+        run: |
+          set -e
+          if git ls-remote --exit-code --heads origin refs/heads/simulation-state >/dev/null; then
+            git fetch --depth=1 origin refs/heads/simulation-state
+            git show FETCH_HEAD:estado.enc.json > estado-previo.enc.json
+            git rev-parse FETCH_HEAD > prior-sha
+          else
+            code=$?
+            if [ "$code" != 2 ]; then exit "$code"; fi
+            touch prior-sha
+          fi
+      - name: Simular sin órdenes reales
+        run: node run.js
+        env:
+          PANEL_PASSWORD: ${{ secrets.PANEL_PASSWORD }}
+          SIM_INITIAL: ${{ secrets.SIM_INITIAL }}
+          SIM_WEEKLY: ${{ secrets.SIM_WEEKLY }}
+          SIM_GOAL: ${{ secrets.SIM_GOAL }}
+      - name: Guardar solo estado cifrado
+        run: |
+          set -e
+          export GIT_AUTHOR_NAME="simulation-bot" GIT_AUTHOR_EMAIL="simulation-bot@users.noreply.github.com"
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          blob=$(git hash-object -w site/estado.enc.json)
+          tree=$(printf '100644 blob %s\testado.enc.json\n' "$blob" | git mktree)
+          commit=$(printf 'Encrypted simulation checkpoint\n' | git commit-tree "$tree")
+          old=$(cat prior-sha)
+          git push --force-with-lease=refs/heads/simulation-state:"$old" origin "$commit":refs/heads/simulation-state
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

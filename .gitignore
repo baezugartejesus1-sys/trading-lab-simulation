@@ -1,0 +1,5 @@
+site/
+estado-previo.enc.json
+prior-sha
+.env
+__pycache__/
